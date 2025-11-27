@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ta">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>மொபைல் CSV பதிவேற்றி</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #eef2ff; }
+        .log-container { max-height: 200px; overflow-y: scroll; font-size: 0.8rem; }
+    </style>
+</head>
+<body class="p-4 sm:p-8">
+
+    <div class="max-w-xl mx-auto bg-white rounded-xl shadow-2xl p-6 sm:p-8">
+        <header class="mb-6 border-b pb-4">
+            <h1 class="2xl sm:text-3xl font-extrabold text-indigo-700 text-center">CSV பதிவேற்ற சாதனம் (மொபைல்)</h1>
+            <p class="text-center text-gray-500 mt-1">உங்கள் CSV கோப்பிலிருந்து நேரடியாக Firebase Firestore-க்கு மொத்தத் தரவைப் பதிவேற்றவும்.</p>
+        </header>
+
+        <!-- Configuration Success Message -->
+        <div id="config-warning" class="bg-green-100 border-l-4 border-green-500 text-green-700 p-4 mb-4 rounded-lg font-bold">
+            Firebase துவக்கப் பிழை: தயவுசெய்து காத்திருக்கவும் அல்லது லாக்-ஐ சரிபார்க்கவும்.
+        </div>
+
+        <!-- File Input Section -->
+        <div class="mb-6 p-4 bg-indigo-500/5 rounded-lg shadow-inner">
+            <label for="csv-file" class="block text-lg font-semibold text-indigo-700 mb-2">1. CSV கோப்பைத் தேர்ந்தெடுக்கவும் (.csv)</label>
+            <input type="file" id="csv-file" accept=".csv"
+                   class="w-full p-3 border border-indigo-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition">
+            <p class="text-xs text-gray-500 mt-2">உங்கள் CSV கோப்பில் பின்வரும் 10 ஆங்கிலத் தலைப்புகள் (Headers) சரியாக இருக்க வேண்டும்: `serialNo,name,fatherName,relation,marriageDate,marriageYear,ageAtMarriage,currentAge,mobileNo,address`</p>
+        </div>
+
+        <!-- Upload Button -->
+        <button id="upload-button" onclick="startUpload()"
+                class="w-full py-3 bg-green-600 text-white font-bold rounded-lg shadow-lg hover:bg-green-700 transition duration-300 transform hover:scale-[1.01] disabled:bg-gray-400 disabled:cursor-not-allowed"
+                disabled>
+            2. பதிவேற்றத்தைத் தொடங்கவும் (Start Upload)
+        </button>
+        
+        <!-- Status and Log Area -->
+        <div class="mt-6">
+            <h3 class="text-lg font-semibold text-indigo-700 mb-2">செயல்பாட்டுப் பதிவுகள் (Logs)</h3>
+            <div id="log-output" class="log-container bg-gray-800 text-green-400 p-3 rounded-lg">
+                பதிவேற்றம் செய்யத் தயாராக உள்ளது...
+            </div>
+        </div>
+    </div>
+    
+    <!-- Firebase SDKs -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        
+        // ======================================================================
+        // ***** உங்கள் Firebase விவரங்கள் இங்கே உள்ளன (Fixed Configuration) *****
+        // ======================================================================
+        
+        // 1. உங்கள் Canvas App ID (Firebase Project ID)
+        const APP_ID = 'inpt-voter-data-app'; 
+        
+        // 2. உங்கள் Firebase Config String (Firebase Console-ல் இருந்து நகலெடுக்கப்பட்டது)
+        const FIREBASE_CONFIG_STRING = '{"apiKey": "AIzaSyAVKjUCaTF6qSn0Lz5TnQeMyzaLLsWwJji", "authDomain": "inpt-voter-data-app.firebaseapp.com", "projectId": "inpt-voter-data-app", "storageBucket": "inpt-voter-data-app.appspot.com", "messagingSenderId": "67309170006", "appId": "1:67309170006:web:e804d6304cd0789ab9faf7"}'; 
+        
+        // ======================================================================
+        // ***** திருத்தம் முடிந்தது (END OF EDIT) *****
+        // ======================================================================
+        
+        const DATA_DOC_PATH = `artifacts/${APP_ID}/public/data/voter_details/all_voter_records`;
+        
+        let db;
+        let auth;
+        const logOutput = document.getElementById('log-output');
+        const uploadButton = document.getElementById('upload-button');
+        const fileInput = document.getElementById('csv-file');
+        const configWarning = document.getElementById('config-warning');
+
+        // Helper function for UI updates
+        function updateConfigStatus(success, message, userId = '') {
+            if (success) {
+                configWarning.classList.remove('bg-red-100', 'border-red-500', 'text-red-700');
+                configWarning.classList.add('bg-green-100', 'border-green-500', 'text-green-700');
+                configWarning.innerHTML = `✅ Firebase கட்டமைப்பு வெற்றிகரமாகப் பூர்த்தி செய்யப்பட்டது! பயனர் ID: ${userId}`;
+            } else {
+                configWarning.classList.remove('bg-green-100', 'border-green-500', 'text-green-700');
+                configWarning.classList.add('bg-red-100', 'border-red-500', 'text-red-700');
+                configWarning.innerHTML = message;
+            }
+        }
+
+        
+        fileInput.addEventListener('change', () => {
+            uploadButton.disabled = fileInput.files.length === 0 || !db;
+            if (!uploadButton.disabled) {
+                logMessage("CSV கோப்பு தேர்ந்தெடுக்கப்பட்டது. பதிவேற்றத்தைத் தொடங்கவும்.");
+            }
+        });
+
+        // --- Logging Function ---
+        function logMessage(message, isError = false) {
+            const time = new Date().toLocaleTimeString('ta-IN');
+            const color = isError ? 'text-red-400' : 'text-green-400';
+            logOutput.innerHTML += `<div class="${color}">[${time}] ${message}</div>`;
+            logOutput.scrollTop = logOutput.scrollHeight;
+        }
+
+        // --- Firebase Initialization ---
+        async function initFirebase() {
+            try {
+                const firebaseConfig = JSON.parse(FIREBASE_CONFIG_STRING);
+                const app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+                
+                logMessage("✅ Firebase துவக்கப்பட்டது. அநாமதேய அங்கீகாரம் தொடங்குகிறது...");
+                
+                await signInAnonymously(auth);
+                const userId = auth.currentUser.uid;
+                logMessage(`✅ அங்கீகாரம் வெற்றி. பயனர் ID: ${userId}`);
+                
+                updateConfigStatus(true, '', userId);
+                uploadButton.disabled = fileInput.files.length === 0;
+
+                return true;
+
+            } catch (error) {
+                const errorMessage = `❌ Firebase/அங்கீகாரம் துவக்கப் பிழை: ${error.message}`;
+                logMessage(errorMessage, true);
+                updateConfigStatus(false, `❌ Firebase இணைப்பில் பிழை. லாக்-ஐ சரிபார்க்கவும்.`);
+                uploadButton.disabled = true;
+                return false;
+            }
+        }
+
+        // --- CSV Parsing Function (Simple implementation) ---
+        function parseCSV(csvText) {
+            const lines = csvText.split('\n').filter(line => line.trim() !== '');
+            if (lines.length === 0) {
+                throw new Error("CSV கோப்பு காலியாக உள்ளது.");
+            }
+            
+            // Expected headers
+            const requiredHeaders = ["serialNo", "name", "fatherName", "relation", "marriageDate", "marriageYear", "ageAtMarriage", "currentAge", "mobileNo", "address"];
+            
+            // Use the first line for headers (and check if they match)
+            const headers = lines[0].split(',').map(h => h.trim().replace(/"/g, '')); // Remove surrounding quotes just in case
+            if (headers.length !== requiredHeaders.length || headers.some((h, i) => h !== requiredHeaders[i])) {
+                 logMessage("❌ CSV தலைப்புகள் பிழை. தேவையான 10 தலைப்புகளும் சரியாக ஆங்கிலத்தில் இருக்க வேண்டும்: " + requiredHeaders.join(', '), true);
+                 throw new Error("தலைப்புகள் பொருந்தவில்லை.");
+            }
+            
+            const records = [];
+            
+            for (let i = 1; i < lines.length; i++) {
+                // Simple split by comma, ignoring complex CSV parsing for quotes/newlines within fields
+                const values = lines[i].split(',');
+                if (values.length !== headers.length) {
+                    logMessage(`⚠️ வரிசை ${i + 1} நிராகரிக்கப்பட்டது (தவறான புலங்களின் எண்ணிக்கை: ${values.length} எதிர்பார்த்தது: ${headers.length}).`, false);
+                    continue;
+                }
+                
+                const record = {};
+                for (let j = 0; j < headers.length; j++) {
+                    const key = headers[j];
+                    let value = values[j].trim().replace(/"/g, ''); // Clean value
+                    
+                    if (["serialNo", "marriageYear", "ageAtMarriage", "currentAge"].includes(key)) {
+                        record[key] = parseInt(value, 10) || 0; 
+                    } else {
+                        record[key] = value;
+                    }
+                }
+                records.push(record);
+            }
+            
+            if (records.length === 0) {
+                 throw new Error("தலைப்புகளுக்குப் பிறகு பதிவுகள் எதுவும் காணப்படவில்லை.");
+            }
+            
+            return records;
+        }
+
+        // --- Upload Function ---
+        window.startUpload = async function() {
+            uploadButton.disabled = true;
+            logOutput.innerHTML = ''; // Clear logs
+            
+            if (!db && !await initFirebase()) {
+                uploadButton.disabled = false;
+                return;
+            }
+
+            const file = fileInput.files[0];
+            if (!file) {
+                logMessage("❌ CSV கோப்பைத் தேர்ந்தெடுக்கவும்.", true);
+                uploadButton.disabled = false;
+                return;
+            }
+            
+            logMessage(`▶️ பதிவேற்றம் தொடங்குகிறது: ${file.name}`);
+
+            try {
+                // 1. Read the file content
+                const csvText = await file.text();
+                logMessage("✅ கோப்பு வெற்றிகரமாகப் படிக்கப்பட்டது.");
+                
+                // 2. Parse the CSV data
+                const voterRecords = parseCSV(csvText);
+                logMessage(`✅ ${voterRecords.length} பதிவுகள் வெற்றிகரமாக JSON ஆக மாற்றப்பட்டன.`);
+
+                // 3. Upload to Firestore (Overwrites existing data)
+                const docRef = doc(db, DATA_DOC_PATH);
+
+                logMessage("...Firestore-க்குத் தரவு பதிவேற்றப்படுகிறது...");
+                
+                // SetDoc will overwrite the existing document content, which is desired for batch upload
+                await setDoc(docRef, {
+                    records: voterRecords,
+                    totalRecords: voterRecords.length,
+                    lastUpdated: new Date().toISOString()
+                });
+
+                logMessage('\n======================================================');
+                logMessage(`🚀 பதிவேற்றம் வெற்றிகரமாக முடிந்தது! மொத்தப் பதிவுகள்: ${voterRecords.length}`);
+                logMessage('======================================================\n');
+
+            } catch (error) {
+                logMessage(`❌ பதிவேற்றப் பிழை: ${error.message}`, true);
+                logMessage(`**தயவுசெய்து Firebase Security Rules-ஐச் சரிபார்க்கவும்: 'allow read, write: if request.auth != null;'**`, true);
+            } finally {
+                uploadButton.disabled = false;
+                fileInput.value = ''; // Clear file input
+            }
+        }
+        
+        window.onload = initFirebase;
+    </script>
+</body>
+</html>
+
