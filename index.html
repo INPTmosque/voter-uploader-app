@@ -15,17 +15,17 @@
 
     <div class="max-w-xl mx-auto bg-white rounded-xl shadow-2xl p-6 sm:p-8">
         <header class="mb-6 border-b pb-4">
-            <h1 class="2xl sm:text-3xl font-extrabold text-indigo-700 text-center">CSV பதிவேற்ற சாதனம் (மொபைல்)</h1>
+            <h1 class="text-2xl sm:text-3xl font-extrabold text-indigo-700 text-center">CSV பதிவேற்ற சாதனம் (மொபைல்)</h1>
             <p class="text-center text-gray-500 mt-1">உங்கள் CSV கோப்பிலிருந்து நேரடியாக Firebase Firestore-க்கு மொத்தத் தரவைப் பதிவேற்றவும்.</p>
         </header>
 
         <!-- Configuration Success Message -->
         <div id="config-warning" class="bg-green-100 border-l-4 border-green-500 text-green-700 p-4 mb-4 rounded-lg font-bold">
-            Firebase துவக்கப் பிழை: தயவுசெய்து காத்திருக்கவும் அல்லது லாக்-ஐ சரிபார்க்கவும்.
+            ✅ Firebase கட்டமைப்பு வெற்றிகரமாகப் பூர்த்தி செய்யப்பட்டது!
         </div>
 
         <!-- File Input Section -->
-        <div class="mb-6 p-4 bg-indigo-500/5 rounded-lg shadow-inner">
+        <div class="mb-6 p-4 bg-indigo-50 rounded-lg shadow-inner">
             <label for="csv-file" class="block text-lg font-semibold text-indigo-700 mb-2">1. CSV கோப்பைத் தேர்ந்தெடுக்கவும் (.csv)</label>
             <input type="file" id="csv-file" accept=".csv"
                    class="w-full p-3 border border-indigo-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition">
@@ -75,24 +75,9 @@
         const logOutput = document.getElementById('log-output');
         const uploadButton = document.getElementById('upload-button');
         const fileInput = document.getElementById('csv-file');
-        const configWarning = document.getElementById('config-warning');
-
-        // Helper function for UI updates
-        function updateConfigStatus(success, message, userId = '') {
-            if (success) {
-                configWarning.classList.remove('bg-red-100', 'border-red-500', 'text-red-700');
-                configWarning.classList.add('bg-green-100', 'border-green-500', 'text-green-700');
-                configWarning.innerHTML = `✅ Firebase கட்டமைப்பு வெற்றிகரமாகப் பூர்த்தி செய்யப்பட்டது! பயனர் ID: ${userId}`;
-            } else {
-                configWarning.classList.remove('bg-green-100', 'border-green-500', 'text-green-700');
-                configWarning.classList.add('bg-red-100', 'border-red-500', 'text-red-700');
-                configWarning.innerHTML = message;
-            }
-        }
-
         
         fileInput.addEventListener('change', () => {
-            uploadButton.disabled = fileInput.files.length === 0 || !db;
+            uploadButton.disabled = fileInput.files.length === 0;
             if (!uploadButton.disabled) {
                 logMessage("CSV கோப்பு தேர்ந்தெடுக்கப்பட்டது. பதிவேற்றத்தைத் தொடங்கவும்.");
             }
@@ -109,6 +94,7 @@
         // --- Firebase Initialization ---
         async function initFirebase() {
             try {
+                // Since configuration is hardcoded, we proceed directly
                 const firebaseConfig = JSON.parse(FIREBASE_CONFIG_STRING);
                 const app = initializeApp(firebaseConfig);
                 auth = getAuth(app);
@@ -116,20 +102,22 @@
                 
                 logMessage("✅ Firebase துவக்கப்பட்டது. அநாமதேய அங்கீகாரம் தொடங்குகிறது...");
                 
+                // Sign in anonymously to get a user ID required by the security rules
                 await signInAnonymously(auth);
-                const userId = auth.currentUser.uid;
-                logMessage(`✅ அங்கீகாரம் வெற்றி. பயனர் ID: ${userId}`);
+                logMessage(`✅ அங்கீகாரம் வெற்றி. பயனர் ID: ${auth.currentUser.uid}`);
                 
-                updateConfigStatus(true, '', userId);
-                uploadButton.disabled = fileInput.files.length === 0;
-
+                document.getElementById('config-warning').classList.remove('bg-red-100', 'border-red-500', 'text-red-700');
+                document.getElementById('config-warning').classList.add('bg-green-100', 'border-green-500', 'text-green-700');
+                document.getElementById('config-warning').innerHTML = "✅ Firebase கட்டமைப்பு வெற்றிகரமாகப் பூர்த்தி செய்யப்பட்டது!";
+                
                 return true;
 
             } catch (error) {
-                const errorMessage = `❌ Firebase/அங்கீகாரம் துவக்கப் பிழை: ${error.message}`;
-                logMessage(errorMessage, true);
-                updateConfigStatus(false, `❌ Firebase இணைப்பில் பிழை. லாக்-ஐ சரிபார்க்கவும்.`);
-                uploadButton.disabled = true;
+                logMessage(`❌ Firebase/அங்கீகாரம் துவக்கப் பிழை: ${error.message}`, true);
+                // Hide the success message and show an error if initialization fails despite configuration
+                document.getElementById('config-warning').classList.remove('bg-green-100', 'border-green-500', 'text-green-700');
+                document.getElementById('config-warning').classList.add('bg-red-100', 'border-red-500', 'text-red-700');
+                document.getElementById('config-warning').innerHTML = `❌ Firebase இணைப்பில் பிழை. லாக்-ஐ சரிபார்க்கவும்.`;
                 return false;
             }
         }
@@ -145,7 +133,7 @@
             const requiredHeaders = ["serialNo", "name", "fatherName", "relation", "marriageDate", "marriageYear", "ageAtMarriage", "currentAge", "mobileNo", "address"];
             
             // Use the first line for headers (and check if they match)
-            const headers = lines[0].split(',').map(h => h.trim().replace(/"/g, '')); // Remove surrounding quotes just in case
+            const headers = lines[0].split(',').map(h => h.trim());
             if (headers.length !== requiredHeaders.length || headers.some((h, i) => h !== requiredHeaders[i])) {
                  logMessage("❌ CSV தலைப்புகள் பிழை. தேவையான 10 தலைப்புகளும் சரியாக ஆங்கிலத்தில் இருக்க வேண்டும்: " + requiredHeaders.join(', '), true);
                  throw new Error("தலைப்புகள் பொருந்தவில்லை.");
@@ -154,20 +142,21 @@
             const records = [];
             
             for (let i = 1; i < lines.length; i++) {
-                // Simple split by comma, ignoring complex CSV parsing for quotes/newlines within fields
                 const values = lines[i].split(',');
                 if (values.length !== headers.length) {
-                    logMessage(`⚠️ வரிசை ${i + 1} நிராகரிக்கப்பட்டது (தவறான புலங்களின் எண்ணிக்கை: ${values.length} எதிர்பார்த்தது: ${headers.length}).`, false);
+                    // Skip lines that don't match the header count, or log a warning
+                    logMessage(`⚠️ வரிசை ${i + 1} நிராகரிக்கப்பட்டது (தவறான புலங்களின் எண்ணிக்கை).`, false);
                     continue;
                 }
                 
                 const record = {};
                 for (let j = 0; j < headers.length; j++) {
                     const key = headers[j];
-                    let value = values[j].trim().replace(/"/g, ''); // Clean value
+                    let value = values[j].trim();
                     
+                    // Convert known numeric fields to numbers
                     if (["serialNo", "marriageYear", "ageAtMarriage", "currentAge"].includes(key)) {
-                        record[key] = parseInt(value, 10) || 0; 
+                        record[key] = parseInt(value, 10) || 0; // Default to 0 if parsing fails
                     } else {
                         record[key] = value;
                     }
@@ -213,12 +202,8 @@
                 // 3. Upload to Firestore (Overwrites existing data)
                 const docRef = doc(db, DATA_DOC_PATH);
 
-                logMessage("...Firestore-க்குத் தரவு பதிவேற்றப்படுகிறது...");
-                
-                // SetDoc will overwrite the existing document content, which is desired for batch upload
                 await setDoc(docRef, {
                     records: voterRecords,
-                    totalRecords: voterRecords.length,
                     lastUpdated: new Date().toISOString()
                 });
 
@@ -228,7 +213,6 @@
 
             } catch (error) {
                 logMessage(`❌ பதிவேற்றப் பிழை: ${error.message}`, true);
-                logMessage(`**தயவுசெய்து Firebase Security Rules-ஐச் சரிபார்க்கவும்: 'allow read, write: if request.auth != null;'**`, true);
             } finally {
                 uploadButton.disabled = false;
                 fileInput.value = ''; // Clear file input
@@ -239,4 +223,5 @@
     </script>
 </body>
 </html>
+
 
